@@ -160,35 +160,35 @@ PASS  ADDR-05 declares exactly the columns it reads
 PASS  the package folder holds Python files only, so no vendor domain file ships  <-- pinned defect
 ...
 --------------------------------------------------------------------
-993 assertions, 0 failed
+1012 assertions, 0 failed
 ```
 
-The full run prints all 993 assertions. Each `...` line above is where the block is cut.
+The full run prints all 1012 assertions. Each `...` line above is where the block is cut.
 `python -m ng911check --self-test` exits 0 when every assertion passes and 1 when one fails.
 
 | Host | Python | Assertions |
 |---|---|---|
-| Windows | 3.13.2 | 993 assertions, 0 failed |
-| Windows | 3.12.10 | 993 assertions, 0 failed |
-| Windows | 3.10.20 | 993 assertions, 0 failed |
-| Windows | 3.9.25 | 993 assertions, 0 failed |
+| Windows | 3.13.17 | 1012 assertions, 0 failed |
+| Windows | 3.12.10 | 1012 assertions, 0 failed |
+| Windows | 3.10.20 | 1012 assertions, 0 failed |
+| Windows | 3.9.25 | 1012 assertions, 0 failed |
 
 The workflow in `.github/workflows/ci.yml` runs the self-test on Windows and Ubuntu for every push.
 
 The Windows 3.9, 3.10 and 3.11 rows run on uv-managed builds of CPython. The self-test also parses
 every source file with `feature_version=(3, 9)`. A separate assertion walks the syntax tree and
-fails on an f-string, because the parse alone accepts one. The Ubuntu row is 3.12.3 only.
+fails on an f-string, because the parse alone accepts one. The Linux run was Python 3.12.16.
 
 The counts are equal on every host because the self-test never branches on the platform. It writes
 its files to a temporary folder and removes the folder at the end.
 
-`coverage run --branch -m ng911check --self-test` (coverage 7.16.1) reports 100 percent of 5199
-statements and 1510 branches for the whole package, the test modules included. One line carries a
+`coverage run --branch -m ng911check --self-test` (coverage 7.16.1) reports 100 percent of 5264
+statements and 1526 branches for the whole package, the test modules included. One line carries a
 `pragma: no branch`. It is the loop in `Polyline.midpoint` in `geometry.py`. That loop never ends
 normally, because its last segment always returns. Branch coverage cannot see that. The reader
 refuses a line part with fewer than two positions, so only a `Polyline` built in code with a part of fewer than two vertices
 can make `midpoint` return `None`. The production modules alone, without the
-`st_*.py` test modules and `selftest.py`, also reach 100 percent of 3088 statements and 1444
+`st_*.py` test modules and `selftest.py`, also reach 100 percent of 3125 statements and 1460
 branches.
 
 ## What already exists
@@ -354,7 +354,7 @@ carry address points through two coordinate columns. A CSV street layer has no l
 A GeoJSON layer must be a `FeatureCollection`. Addresses take `Point`. Streets take `LineString` or
 `MultiLineString`. Response areas take `Polygon` or `MultiPolygon`. Coordinates are longitude then
 latitude. RFC 7946 section 3.1.1 says: "The first two elements are longitude and latitude, or
-easting and northing, precisely in that order". Streets with geometry turn on XLAYER-13, XLAYER-17, XLAYER-18, XLAYER-19 and STREET-14.
+easting and northing, precisely in that order". Streets with geometry turn on XLAYER-13, XLAYER-17, XLAYER-18, XLAYER-19, STREET-14 and STREET-15.
 XLAYER-05 also needs `--optional` or `[checks] XLAYER-05 = on`.
 
 A GeoJSON property may be a string, a number or null. A number in a text column is read as the
@@ -500,7 +500,7 @@ setting you can change.
 A geocoder finds an address by its number and the range of a segment. A map shows where the point
 really is. When the two disagree, a responder who follows the number goes to the wrong block, and
 no ESN or parity check says so, because the number, the parity and the ESN all agree with each
-other. Four checks compare the number with the place. They need a GeoJSON street layer, because
+other. Four checks compare the number with the place. A fifth reads the one-way codes. They need a GeoJSON street layer, because
 they need the line.
 
 | Check | Question |
@@ -509,15 +509,16 @@ they need the line.
 | XLAYER-17 | Along one side of one line, the numbers should rise or fall. Is this number out of order with its neighbours? |
 | XLAYER-19 | The point is much nearer a ranged street of another name than its own street. |
 | STREET-14 | Two segments of one street name both end, or both start, at one point. One of them is drawn against the street. |
+| STREET-15 | The one-way streets at a point all lead into it, or all lead out of it. One `ONEWAY` code points the wrong way. |
 
-Each of the four reads positions only. None edits a point or a line.
+Each of the five reads positions only. None edits a point or a line.
 
 An address with no position, and a street segment that has an address range but no line, drop out of
 these checks. The run prints a NOTICE with the counts, for example `XLAYER-17, XLAYER-18 and XLAYER-19 left
 out 1 of 2 addresses that have no position`, and a `Notices:` line under the finding counts. When a
 street layer holds geometry and no address has a position, the run is refused with exit 2 instead (see
 the refusals above). A run without `--addresses` skips
-XLAYER-17, XLAYER-18 and XLAYER-19, and a street file in CSV form skips all four. The exit code does not
+XLAYER-17, XLAYER-18 and XLAYER-19, and a street file in CSV form skips all five. The exit code does not
 change when only some addresses lack a position, when `--addresses` is missing, or for a CSV street file,
 so read the notices before you trust a zero.
 
@@ -551,6 +552,20 @@ first vertices. Three kinds of pair are skipped because nothing in them is wrong
 with no address range on either side. Second, a closed loop, whose first and last vertex are one
 point, so its feeder is head-to-head or tail-to-tail with it whichever way it was drawn. Third, a
 pair whose ranges overlap, which is a divided road. A pair that meets at both ends is reported once.
+
+**STREET-15.** A one-way code is read against the way the line is drawn: `F`, `FT` and `FROM-TO` run
+from the first vertex to the last, and `T`, `TF` and `TO-FROM` run back. When a line is redrawn or its
+code is typed the wrong way round, each value is still valid, STREET-09 passes, and a route goes the
+long way round. The check looks at each point where lines meet, within a foot on both axes, and reports
+two cases:
+
+- Every street at the point is one-way, and all of them lead in or all of them lead out.
+- Two or more segments of one street name meet there, all one-way, and they run toward each other or
+  away from each other. Streets of other names at the crossing do not matter.
+
+The finding names every segment involved, because the point does not show which code is wrong. In a
+street of several blocks, the block with a finding at both ends is the likely one. A street that is
+two-way, blank or `UNKNOWN` is never judged.
 
 | Key under `[thresholds]` | Default | Meaning |
 |---|---|---|
@@ -600,9 +615,9 @@ boundary of each of the five settings keys: a gap equal to the margin is not rep
 the limit is reported, and a displacement exactly at the limit is kept. It also pins the fixed limits in
 `rangefit.py`: the one-foot join tolerance of STREET-14 along and across the line, a loop that closes at
 exactly a foot, ranges that touch at one number, the rank correlation of 0.5, and the half-foot margin
-from a line end and from the line itself. It runs the four checks end to end from two GeoJSON files
+from a line end and from the line itself. It runs STREET-14 and the three XLAYER checks end to end from two GeoJSON files
 through the reader and the command line. It also runs a street file with no geometry, which skips all
-four checks with a notice, an address file with no positions (refused with exit 2), and a street with a null geometry. The
+five checks with a notice, an address file with no positions (refused with exit 2), and a street with a null geometry. The
 checks have no network path, so no local `http.server` stub applies.
 
 No mutation-testing script ships with the package. The evidence for the self-test is its branch coverage
@@ -647,6 +662,7 @@ what a check needs from the run. A check that does not get it is skipped, and th
 | STREET-12 | street | WARNING | yes | - | Flag a gap in the address numbering between two segments of one street. |
 | STREET-13 | street | WARNING | yes | - | Flag an ESN or ZIP change between two range-adjacent segments of one street side. |
 | STREET-14 | street | WARNING | yes | geometry | Flag two same-name centerlines that meet head-to-head or tail-to-tail, so one is drawn against the street. |
+| STREET-15 | street | WARNING | yes | geometry | Flag one-way segments that all lead into one point, or all out of it, so one ONEWAY code points the wrong way. |
 | XLAYER-01 | both | ERROR | yes | - | Flag an address ESN that differs from the ESN of the street side that covers it. |
 | XLAYER-02 | both | ERROR | yes | - | Flag an address number that lies outside every range of its street. |
 | XLAYER-03 | address | WARNING | yes | - | Flag an address whose odd or even number contradicts the declared parity of its covering side. |
@@ -740,7 +756,7 @@ ESN rule in ADDR-05, one to five digits and not zero, is also a local choice.
 - STREET-11 without an MSAG is a heuristic and reports at INFO. An MSAG turns on the real check. A
   `--street-names` list is read only beside `--msag` or `--msag-config`; alone it is refused with exit 2.
 - The checks that need a street geometry (XLAYER-05, XLAYER-13, XLAYER-17, XLAYER-18, XLAYER-19,
-  STREET-14) need a GeoJSON street layer.
+  STREET-14, STREET-15) need a GeoJSON street layer.
 - The saint names that XLAYER-10 expands (`ST BENEDICT` to `SAINT BENEDICT`) are a closed list in
   the code. Add a name there for a new saint road.
 - A match rate below the floor is only an INFO line (`BELOW FLOOR`), and an INFO metric line cannot be escalated. A run with a 33 percent MSAG match rate and no GIS-side ERROR exits 0. The exit code never reflects `min_match_rate`.
@@ -783,7 +799,11 @@ ESN rule in ADDR-05, one to five digits and not zero, is also a local choice.
 - XLAYER-18 and XLAYER-19 test every same-name or ranged segment for every point, so a layer with hundreds of thousands of points and thousands of segments of one street name runs for a long time.
 - A street layer is refused for a lack of address positions only when the street file holds geometry and an address file is given. A street file in CSV form has no geometry, so a run with it is never refused for that reason.
 - The self-test fails its `package folder holds Python files only` assertion when the package folder holds any other file or subfolder, for example a stale copy left from an earlier upload. Run it from a clean copy.
-- A street file in CSV form skips the four range fit checks and the run can still exit 0. The report says so in NOTICE lines and in the `Notices:` line.
+- STREET-15 cannot see a whole one-way street that is coded backwards, because its blocks agree with each
+  other. It does not report a one-way street that ends at a dead end or at the edge of the data. A street that
+  really changes direction at a crossing is reported; `[checks] STREET-15 = off` removes it. The left-out
+  notice counts segments with an address range only, so a one-way ramp with no range and no line is not counted.
+- A street file in CSV form skips the five range fit checks and the run can still exit 0. The report says so in NOTICE lines and in the `Notices:` line.
 - The `--out` CSV holds findings only. The notices appear in the console report and in a `--format json` file, so a CSV from a run that skipped checks looks the same as a clean one.
 - Exit code 1 means an ERROR finding, and it also means the self-test failed or the catalog block is out of date. Do not use the code alone to tell a finding from a tool fault outside a normal run.
 - A CSV whose first line is blank is refused with exit 2 and the message `the file has no header row`. The message does not name the blank line.

@@ -73,6 +73,9 @@ def _worlds():
     line(far, (0.0, 0.0), (1000.0, 0.0))
     spine = S()
     line(spine, (0.0, 0.0), (1000.0, 0.0))
+    ahead, against = S(ONEWAY="FT"), S(ONEWAY="FT")
+    line(ahead, (0.0, 0.0), (100.0, 0.0))
+    line(against, (200.0, 0.0), (100.0, 0.0))
     sequence = [A(Add_Number=n, HOUSE_NU=str(n), _XY=(x, 30.0))
                 for n, x in ((101, 100.0), (103, 200.0), (121, 300.0), (107, 400.0), (109, 500.0), (111, 600.0))]
     return [
@@ -82,6 +85,7 @@ def _worlds():
         ([A(Add_Number=301, HOUSE_NU="301", _XY=(500.0, 2000.0))], [far], dict(authoritative=None)),
         ([A(DiscrpAgID="badagency")], [], dict(authoritative=None, expected_agid="badagency")),
         (sequence, [spine], dict(authoritative=None)),
+        ([], [ahead, against], dict(authoritative=None)),
     ]
 
 

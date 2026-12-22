@@ -1,17 +1,17 @@
 """rangefit: address points against the range and the line of the segment they front.
 
-STREET-14 finds two same-name centerlines drawn against each other. XLAYER-17, XLAYER-18 and
-XLAYER-19 compare where an address point sits with where its house number says it belongs. All
-four need street geometry, so they run on a GeoJSON street layer. The decisions are plain
+STREET-14 finds two same-name centerlines drawn against each other, and STREET-15 finds one-way
+centerlines whose ONEWAY codes contradict each other. XLAYER-17, XLAYER-18 and XLAYER-19 compare
+where an address point sits with where its house number says it belongs. All five need street geometry, so they run on a GeoJSON street layer. The decisions are plain
 functions over numbers (rank_correlation, find_out_of_sequence, clearly_farther). The checks
 only gather the inputs and word the findings.
 """
 from .model import ErrorRecord, SEVERITY, FAMILY
-from .common import is_addressable, normalize, seg_label
+from .common import _clean, is_addressable, normalize, seg_label
 from .cross_layer_checks import _candidate_segments, _covering_segments, _side_ranges
 from . import registry
 
-JOIN_TOLERANCE_FT = 1.0      # STREET-14: two line ends this close share one point
+JOIN_TOLERANCE_FT = 1.0      # STREET-14 and STREET-15: two line ends this close share one point
 MIN_POSITIONS = 4            # XLAYER-17: fewer house numbers on a side say nothing about order
 MIN_CORRELATION = 0.5        # XLAYER-17: a weaker rank correlation means no clear direction
 END_MARGIN_FT = 0.5          # XLAYER-17: a foot this close to a line end has no side
@@ -19,7 +19,10 @@ ON_LINE_FT = 0.5             # XLAYER-17: a point this close to the line is on n
 
 
 POSITION_CHECKS = ("XLAYER-17", "XLAYER-18", "XLAYER-19")
-LINE_CHECKS = POSITION_CHECKS + ("STREET-14",)
+LINE_CHECKS = POSITION_CHECKS + ("STREET-14", "STREET-15")
+
+_WITH_LINE = {"F", "FT", "FROM-TO"}      # ONEWAY: traffic runs the way the line is drawn
+_AGAINST_LINE = {"T", "TF", "TO-FROM"}
 
 
 def clearly_farther(near, far, margin, ratio):
@@ -308,6 +311,59 @@ def check_street_14(addresses, streets, ctx):
                     % (seg_label(s1), seg_label(s2), s1["_NAMEKEY"],
                        "head-to-head" if kind == "end" else "tail-to-tail"),
                     (x, y)))
+    return out
+
+
+def _flows(streets, ctx):
+    """[(x, y, flow, street)] for both ends of every line. flow is "in" where one-way traffic
+    arrives at the end, "out" where it leaves it, and None on any other street."""
+    out = []
+    for s in streets:
+        geom = ctx.geom("street", s["_OID"])
+        if geom is None:
+            continue
+        code = _clean(s.get("ONEWAY")).upper()
+        flows = (("out", "in") if code in _WITH_LINE else
+                 ("in", "out") if code in _AGAINST_LINE else (None, None))
+        out += [(x, y, flow, s) for (x, y), flow in zip(geom.ends(), flows)]
+    return out
+
+
+@registry.check(id="STREET-15", family=FAMILY.STREET, severity=SEVERITY.WARNING,
+                priority="v1", target="street",
+                emits=(SEVERITY.WARNING,),
+                summary="Flag one-way segments that all lead into one point, or all out of it, so one ONEWAY code points the wrong way.",
+                fields=("ONEWAY", "RCL_NGUID", "SEGMENT_ID"),
+                requires=("geometry",))
+def check_street_15(addresses, streets, ctx):
+    """One-way ends that contradict each other at a point: every street there, or every segment of one name."""
+    ends = _flows(streets, ctx)
+    cells = {}
+    for i, (x, y, _flow, _s) in enumerate(ends):
+        cells.setdefault((int(x // JOIN_TOLERANCE_FT), int(y // JOIN_TOLERANCE_FT)), []).append(i)
+    out = []
+    for i, (x, y, flow, s) in enumerate(ends):
+        if flow is None:
+            continue
+        cx, cy = int(x // JOIN_TOLERANCE_FT), int(y // JOIN_TOLERANCE_FT)
+        here = sorted(j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in cells.get((cx + dx, cy + dy), ())
+                      if abs(ends[j][0] - x) <= JOIN_TOLERANCE_FT and abs(ends[j][1] - y) <= JOIN_TOLERANCE_FT)
+        named = [j for j in here if ends[j][3]["_NAMEKEY"] == s["_NAMEKEY"]]
+        if len(here) > 1 and all(ends[j][2] == flow for j in here):
+            group, text = here, ("lead into one point that no street leaves" if flow == "in"
+                                 else "leave one point that no street leads into")
+        elif (s["_NAMEKEY"] and not ctx.name_ignored(s["_NAMEKEY"]) and len(named) > 1
+              and all(ends[j][2] == flow for j in named)):
+            group, text = named, "of '%s' run %s each other" % (
+                s["_NAMEKEY"], "toward" if flow == "in" else "away from")
+        else:
+            continue
+        if i == group[0]:
+            out.append(_record(
+                "STREET-15", "One-way streets contradict each other", FAMILY.STREET,
+                SEVERITY.WARNING, "street", s, s.get("RCL_NGUID"),
+                "one-way %s %s, so one ONEWAY code points the wrong way"
+                % (_joined(["SEG %s" % seg_label(ends[j][3]) for j in group]), text), (x, y)))
     return out
 
 

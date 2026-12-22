@@ -1,4 +1,4 @@
-"""Self-test: rangefit (STREET-14, XLAYER-17, XLAYER-18, XLAYER-19), its settings and its reader path.
+"""Self-test: rangefit (STREET-14, STREET-15, XLAYER-17, XLAYER-18, XLAYER-19), its settings and its reader path.
 
 Every line runs west to east at a fixed height y, in feet. North of the line is its left side and
 south is its right side. The case helpers build the rows, and each assertion is a straight line.
@@ -216,6 +216,47 @@ def section(h):
     r = run([], [west, S(**UPPER)], ["STREET-14"], **GEO)
     c(r == [], "street-14 skips a segment that has no line")
 
+    # ---- STREET-15 one-way codes that contradict each other
+    def oneway(*segs):
+        return run([], list(segs), ["STREET-15"], **GEO)
+
+    def cross(x, **kw):
+        return _seg((x, 0.0), (x, 90.0), NAME="OAK", **kw)
+
+    first = _seg((0.0, 0.0), (100.0, 0.0), ONEWAY="FT")
+    wrong = _seg((100.0, 0.0), (200.0, 0.0), ONEWAY="TF", **UPPER)
+    last = _seg((200.0, 0.0), (300.0, 0.0), ONEWAY="FT", FROMLEFT=301, TOLEFT=399, FROMRIGHT=300, TORIGHT=398)
+    r = oneway(first, wrong, last, cross(100.0), cross(200.0))
+    c(len(r) == 2 and found(r, "STREET-15", "WARNING", "one-way %s and %s of 'ELM ST' run toward each other, so one ONEWAY code points the wrong way" % (_label(first), _label(wrong))) == 1
+      and found(r, "STREET-15", text="one-way %s and %s of 'ELM ST' run away from each other" % (_label(wrong), _label(last))) == 1,
+      "street-15 flags a block coded against the rest of its one-way street, at both crossings  <-- pinned defect")
+    c(r[0].xy == (100.0, 0.0) and r[0].source_oid == first["_OID"] and r[0].source_nguid == first["RCL_NGUID"], "a street-15 finding sits at the shared point and names its first segment")
+    right = _seg((100.0, 0.0), (200.0, 0.0), ONEWAY="FT", **UPPER)
+    c(oneway(first, right, last, cross(100.0), cross(200.0)) == [], "street-15 passes a one-way street whose blocks follow each other")
+    drawn_back = _seg((200.0, 0.0), (100.0, 0.0), ONEWAY="TF", **UPPER)
+    c(oneway(first, drawn_back, last) == [], "street-15 passes a block drawn backwards whose code allows for it  <-- pinned defect")
+    c(len(oneway(first, _seg((200.0, 0.0), (100.0, 0.0), ONEWAY="f", **UPPER))) == 1 and len(oneway(first, _seg((100.0, 0.0), (200.0, 0.0), ONEWAY=" to-from", **UPPER))) == 1
+      and len(oneway(first, _seg((100.0, 0.0), (200.0, 0.0), ONEWAY="T", **UPPER))) == 1 and len(oneway(_seg((0.0, 0.0), (100.0, 0.0), ONEWAY="From-To"), wrong)) == 1,
+      "street-15 reads every spelling that STREET-09 accepts, in any case")
+    c(all(oneway(first, _seg((100.0, 0.0), (200.0, 0.0), ONEWAY=code, **UPPER)) == [] for code in ("B", "BOTH", "UNKNOWN", "", None, "X")),
+      "street-15 does not judge a street that is two-way, blank or unknown")
+    r = oneway(first, cross(100.0, ONEWAY="TF"))
+    c(len(r) == 1 and "lead into one point that no street leaves" in r[0].description, "street-15 flags one-way streets of two names that all lead into one point  <-- pinned defect")
+    r = oneway(right, cross(100.0, ONEWAY="FT"), _seg((100.0, 0.0), (0.0, 0.0), NAME="PINE", ONEWAY="FT"))
+    c(len(r) == 1 and "SEG 1" in r[0].description.replace(_label(right), "SEG 1") and r[0].description.count(",") == 2 and "leave one point that no street leads into" in r[0].description,
+      "street-15 names all three streets that leave one point, once")
+    c(oneway(first, cross(100.0, ONEWAY="B")) == [] and oneway(first) == [], "street-15 passes a one-way street that ends on a two-way street or at a dead end")
+    split = _seg((100.0, 0.0), (200.0, 9.0), ONEWAY="TF", **UPPER)
+    c(oneway(_seg((0.0, 0.0), (100.0, 0.0)), split, right) == [], "street-15 passes a two-way street that splits into two one-way roadways")
+    c(oneway(first, _seg((0.0, 9.0), (100.0, 0.0), ONEWAY="FT"), right) == [], "street-15 passes two one-way roadways that join into a third  <-- pinned defect")
+    c(len(oneway(first, _seg((0.0, 9.0), (100.0, 0.0), ONEWAY="FT"), wrong, cross(100.0))) == 1, "street-15 flags three one-way roadways of one name that all lead into one crossing  <-- pinned defect")
+    c(oneway(_seg((0.0, 0.0), (100.0, 0.0), NAME="", TYPE="", ONEWAY="FT"), _seg((200.0, 0.0), (100.0, 0.0), NAME="", TYPE="", ONEWAY="FT"), cross(100.0)) == [],
+      "street-15 does not take two streets with no name for one street  <-- pinned defect")
+    c(run([], [first, wrong, cross(100.0)], ["STREET-15"], street_names_ignored=frozenset({"ELM"}), **GEO) == [], "street-15 skips an ignored street name")
+    c(len(oneway(first, _seg((200.0, 0.0), (101.0, -1.0), ONEWAY="FT"))) == 1 and oneway(first, _seg((200.0, 0.0), (101.1, 0.0), ONEWAY="FT")) == [] and oneway(first, _seg((200.0, 0.0), (100.0, 1.1), ONEWAY="FT")) == [],
+      "street-15 joins ends up to a foot apart on each axis and no farther  <-- pinned defect")
+    c(oneway(first, S(ONEWAY="TF")) == [], "street-15 skips a segment that has no line")
+
     # ---- the line reader that feeds STREET-14
     multi = geometry.Polyline([[(0.0, 0.0), (10.0, 0.0)], [(50.0, 5.0), (60.0, 6.0)]])
     c(multi.ends() == ((0.0, 0.0), (60.0, 6.0)), "ends takes the first vertex of the first part and the last vertex of the last part")
@@ -256,8 +297,8 @@ def section(h):
           "a GeoJSON run reports STREET-14, XLAYER-17, XLAYER-18 and XLAYER-19 on the rows that hold the defects")
         code, out, err = call(["--addresses", base_args[1], "--streets", tmp.write("s.csv", "NAME,TYPE,FROMLEFT,TOLEFT,FROMRIGHT,TORIGHT\nELM,ST,101,199,100,198\n"),
                                "--settings", base_args[5], "--units", "feet"])
-        c(all("%s was skipped: it needs street geometry" % cid in out for cid in ("STREET-14", "XLAYER-17", "XLAYER-18", "XLAYER-19")),
-          "a street file without geometry skips all four checks and says why")
+        c(all("%s was skipped: it needs street geometry" % cid in out for cid in ("STREET-14", "STREET-15", "XLAYER-17", "XLAYER-18", "XLAYER-19")),
+          "a street file without geometry skips all five checks and says why")
         clean_streets = 'SEGMENT_ID,RCL_NGUID,NAME,PREFIX,TYPE,SUFFIX,FROMLEFT,TOLEFT,FROMRIGHT,TORIGHT,Parity_L,Parity_R,ONEWAY,LCITY,RCITY,LESN,RESN,LEFTZIP,RIGHTZIP,State_L,State_R,County_L,County_R,IncMuni_L,IncMuni_R,St_Name,St_PreDir,St_PosTyp,St_PreTyp,St_PreMod,St_PosMod,St_PreSep,DiscrpAgID,COMPARE\n1,RCL1@agency.example.org,ELM,,ST,,101,199,100,198,O,E,B,TESTVILLE,TESTVILLE,100,100,00000,00000,FL,FL,EXAMPLE,EXAMPLE,TESTVILLE,TESTVILLE,ELM,,ST,,,,,agency.example.org,ELM ST\n'
         clean_address = 'Add_Number,PREFIX,STREET_NA,TYPE,SUFFIX,UNIT,BLDG,ADDRESS,HOUSE_NU,CITY,INC_MUNI,STATE,COUNTY,Country,ZIP_CODE,ESN,STATUS,Site_NGUID,DiscrpAgID,COMPARE,St_Name,St_PreDir,St_PosTyp,St_PreTyp,St_PreMod,St_PosMod,St_PreSep,X,Y\n101,,ELM,ST,,,,101 ELM ST,101,TESTVILLE,,FL,EXAMPLE,US,00000,100,ACTIVE,ADR101@agency.example.org,agency.example.org,ELM ST,ELM,,ST,,,,,1000,1010\n'
         code, out, err = call(["--addresses", tmp.write("clean.csv", clean_address), "--streets", tmp.write("clean_s.csv", clean_streets),
