@@ -160,20 +160,20 @@ PASS  ADDR-05 declares exactly the columns it reads
 PASS  the package folder holds Python files only, so no vendor domain file ships  <-- pinned defect
 ...
 --------------------------------------------------------------------
-990 assertions, 0 failed
+993 assertions, 0 failed
 ```
 
-The full run prints all 990 assertions. Each `...` line above is where the block is cut.
+The full run prints all 993 assertions. Each `...` line above is where the block is cut.
 `python -m ng911check --self-test` exits 0 when every assertion passes and 1 when one fails.
 
 | Host | Python | Assertions |
 |---|---|---|
-| Windows | 3.13.2 | 990 assertions, 0 failed |
-| Windows | 3.12.10 | 990 assertions, 0 failed |
-| Windows | 3.11.15 | 990 assertions, 0 failed |
-| Windows | 3.10.20 | 990 assertions, 0 failed |
-| Windows | 3.9.25 | 990 assertions, 0 failed |
-| Ubuntu | 3.12.3 | 990 assertions, 0 failed |
+| Windows | 3.13.2 | 993 assertions, 0 failed |
+| Windows | 3.12.10 | 993 assertions, 0 failed |
+| Windows | 3.10.20 | 993 assertions, 0 failed |
+| Windows | 3.9.25 | 993 assertions, 0 failed |
+
+The workflow in `.github/workflows/ci.yml` runs the self-test on Windows and Ubuntu for every push.
 
 The Windows 3.9, 3.10 and 3.11 rows run on uv-managed builds of CPython. The self-test also parses
 every source file with `feature_version=(3, 9)`. A separate assertion walks the syntax tree and
@@ -182,7 +182,7 @@ fails on an f-string, because the parse alone accepts one. The Ubuntu row is 3.1
 The counts are equal on every host because the self-test never branches on the platform. It writes
 its files to a temporary folder and removes the folder at the end.
 
-`coverage run --branch -m ng911check --self-test` (coverage 7.16.1) reports 100 percent of 5190
+`coverage run --branch -m ng911check --self-test` (coverage 7.16.1) reports 100 percent of 5199
 statements and 1510 branches for the whole package, the test modules included. One line carries a
 `pragma: no branch`. It is the loop in `Polyline.midpoint` in `geometry.py`. That loop never ends
 normally, because its last segment always returns. Branch coverage cannot see that. The reader
@@ -753,6 +753,7 @@ ESN rule in ADDR-05, one to five digits and not zero, is also a local choice.
 - The zero-hit refusal tests only whether any point lands in the layer. A layer that covers only part of the county passes when one address falls inside it. A point outside every polygon of such a layer still counts as `not inside any`, so use a polygon layer that covers the whole address file.
 - A point inside a null-keyed polygon and a keyed polygon at once is reported as a null key, whichever polygon comes first in the file. A point inside two keyed polygons takes the first one in the file.
 - A polygon feature that lacks the key property, rather than holding null, refuses the whole run with exit 2 and is not reported as a null-key finding.
+- ADDR-01 counts `<Null>`, `NULL`, `None`, `nan`, `N/A` and `UNKNOWN`, in any case, as an empty required field. `NA`, `TBD`, `-` and `0` still count as filled. `NA` is left out because it is also a country code. The other checks read a placeholder as an ordinary value.
 - A polygon key written as the text `NULL`, `<Null>`, `None` or `nan` counts as a real key. A point inside it gets the ordinary `ESN is blank but point is inside ESN area` finding, not the null-key finding.
 - A layer named in `[areas]` is checked for hits even when its check is off in `[checks]`, so remove the `[areas]` line as well.
 - The `--out` CSV guard looks at the first character only. A cell that starts with a space or a line feed before `=`, `+`, `-` or `@` is not prefixed, and neither is a cell that starts with a full-width `=`, `+`, `-` or `@`. The OWASP page lists the line feed and the full-width forms as formula starters, and this tool follows the six characters of its specification. The OWASP page also says the single-quote prefix is not reliable in Excel after the CSV is saved and opened again, and it advises a tab character inside the quoted field. This tool uses the quote. The guard applies to the `--out` CSV only. The text report and the JSON file are never guarded.

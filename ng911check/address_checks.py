@@ -5,6 +5,10 @@ from .model import ErrorRecord, SEVERITY, FAMILY
 from .common import normalize, nguid_partition, _clean, is_addressable
 from . import registry
 
+# Text that an export writes for an empty cell, or that a person types to get past
+# a required field. NA is not here: it is also a country code.
+PLACEHOLDERS = frozenset(("<NULL>", "NULL", "NONE", "NAN", "N/A", "UNKNOWN"))
+
 
 @registry.check(id="ADDR-02", family=FAMILY.ADDRESS, severity=SEVERITY.ERROR,
                 priority="v1-core", target="address",
@@ -75,6 +79,10 @@ def check_addr_02(addresses, streets, ctx):
                         "Site_NGUID", "St_Name", "ZIP_CODE",), requires=())
 def check_addr_01(addresses, streets, ctx):
     out = []
+
+    def empty(v):
+        return _clean(v) == "" or _clean(v).upper() in PLACEHOLDERS
+
     for a in addresses:
         if not is_addressable(a):
             continue
@@ -83,14 +91,16 @@ def check_addr_01(addresses, streets, ctx):
         missing = []
         # Add_Number is not checked here: is_addressable already guarantees a positive
         # int-coercible house number, and ADDR-08 reports the non-addressable rows.
-        if _clean(a.get("STREET_NA")) == "" and _clean(a.get("St_Name")) == "":
+        if empty(a.get("STREET_NA")) and empty(a.get("St_Name")):
             missing.append("STREET_NA/St_Name")
-        if _clean(a.get("CITY")) == "" and _clean(a.get("INC_MUNI")) == "":
+        if empty(a.get("CITY")) and empty(a.get("INC_MUNI")):
             missing.append("CITY/INC_MUNI")
         for fld in ("STATE", "COUNTY", "Country", "ZIP_CODE", "ESN",
                     "STATUS", "Site_NGUID", "DiscrpAgID"):
-            if _clean(a.get(fld)) == "":
-                missing.append(fld)
+            if empty(a.get(fld)):
+                held = _clean(a.get(fld))
+                missing.append("%s (it holds the placeholder '%s')" % (fld, held)
+                               if held else fld)
         for fld in missing:
             out.append(ErrorRecord("ADDR-01", "Required address field missing", FAMILY.ADDRESS,
                                    SEVERITY.ERROR, "address", a["_OID"], nguid,

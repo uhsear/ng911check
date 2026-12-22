@@ -8,6 +8,14 @@ def section(h):
     # ---- ADDR-01 required fields
     r = run([A(STATE="")], [], ["ADDR-01"])
     c(found(r, "ADDR-01", "ERROR", "STATE") == 1, "addr-01 flags a blank STATE as an ERROR")
+    c(all(found(run([A(ESN=v)], [], ["ADDR-01"]), "ADDR-01", "ERROR", "placeholder '%s'" % v) == 1
+          for v in ("<Null>", "null", "None", "nan", "N/A", "UNKNOWN")),
+      "addr-01 flags a required field that holds a placeholder such as <Null> or N/A  <-- pinned defect")
+    r = run([A(CITY=" n/a ", INC_MUNI="Unknown", STREET_NA="<Null>", St_Name="")], [], ["ADDR-01"])
+    c(found(r, "ADDR-01", text="CITY/INC_MUNI") == 1 and found(r, "ADDR-01", text="STREET_NA/St_Name") == 1,
+      "addr-01 counts a placeholder as empty in a pair of fields too  <-- pinned defect")
+    r = run([A(CITY="UNKNOWN", INC_MUNI="TESTVILLE", STREET_NA="NONESUCH", Country="NA")], [], ["ADDR-01"])
+    c(not r, "addr-01 accepts a real value beside a placeholder, a name that starts like one, and NA")
     r = run([A(STREET_NA="", St_Name="", _NAMEKEY="ELM ST")], [], ["ADDR-01"])
     c(found(r, "ADDR-01", text="STREET_NA/St_Name") == 1,
       "addr-01 flags a point with neither STREET_NA nor St_Name")
